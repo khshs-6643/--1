@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DAILY ISSUE</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Arial, "Noto Sans KR", sans-serif;
+      background: #f4f6fa; color: #202536;
+    }
+    header { background: #17233d; color: white; padding: 30px 20px; }
+    .header-inner, main { max-width: 1100px; margin: auto; }
+    .logo { font-size: 13px; letter-spacing: 3px; color: #9eb9ff; font-weight: bold; }
+    h1 { margin: 12px 0 8px; font-size: 32px; }
+    .subtitle { color: #d0d8e8; font-size: 14px; }
+    main { margin: 25px auto; padding: 0 16px; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+    .stat { background: white; padding: 18px; border-radius: 12px; box-shadow: 0 2px 8px #0000000a; }
+    .stat-label { color: #7b8497; font-size: 13px; }
+    .stat-number { font-size: 25px; font-weight: bold; margin-top: 8px; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 180px; padding: 12px; border: 1px solid #dce1eb; border-radius: 8px; font-size: 14px; }
+    button { border: 0; border-radius: 8px; padding: 12px 16px; background: #315fce; color: white; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .categories { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+    .category-btn { background: white; color: #48536a; border: 1px solid #e0e5ef; padding: 9px 14px; }
+    .category-btn.active { background: #315fce; color: white; border-color: #315fce; }
+    .section-title { font-size: 20px; margin: 20px 0; }
+    .news-card { background: white; border-radius: 12px; padding: 22px; margin-bottom: 15px; box-shadow: 0 2px 8px #0000000a; }
+    .news-meta { color: #78839a; font-size: 12px; margin-bottom: 10px; }
+    .news-category { color: #315fce; font-weight: bold; margin-right: 8px; }
+    .news-title { font-size: 19px; line-height: 1.5; margin: 0 0 12px; }
+    .news-summary { color: #505a6d; font-size: 14px; line-height: 1.7; margin-bottom: 15px; }
+    details { border-top: 1px solid #edf0f5; padding-top: 13px; margin-top: 12px; }
+    summary { cursor: pointer; color: #315fce; font-weight: bold; font-size: 14px; }
+    .analysis { margin-top: 15px; line-height: 1.8; font-size: 14px; color: #414b5e; }
+    .analysis h4 { color: #202536; margin-bottom: 5px; }
+    .original-link { display: inline-block; margin-top: 15px; color: #315fce; text-decoration: none; font-size: 13px; font-weight: bold; }
+    .status { text-align: center; color: #7b8497; padding: 35px 10px; line-height: 1.7; }
+    .error { color: #b42318; }
+    @media (max-width: 650px) {
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      h1 { font-size: 26px; }
+      .news-card { padding: 17px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div class="logo">DAILY ISSUE</div>
+    <h1>오늘의 세계 뉴스 브리핑</h1>
+    <div class="subtitle">주요 뉴스를 수집하고 AI가 핵심 내용을 분석합니다.</div>
+  </div>
+</header>
+
+<main>
+  <section class="stats">
+    <div class="stat"><div class="stat-label">전체 뉴스</div><div class="stat-number" id="totalCount">0</div></div>
+    <div class="stat"><div class="stat-label">국제 뉴스</div><div class="stat-number" id="internationalCount">0</div></div>
+    <div class="stat"><div class="stat-label">경제 뉴스</div><div class="stat-number" id="economyCount">0</div></div>
+    <div class="stat"><div class="stat-label">과학·기술 뉴스</div><div class="stat-number" id="scienceCount">0</div></div>
+  </section>
+
+  <div class="toolbar">
+    <input type="text" id="searchInput" placeholder="뉴스 제목이나 내용 검색..." oninput="renderNews()">
+    <button id="refreshButton" onclick="refreshNews()">뉴스 새로고침</button>
+  </div>
+
+  <div class="categories" id="categories"></div>
+  <h2 class="section-title">오늘의 주요 뉴스</h2>
+  <div id="newsContainer" class="status">뉴스 데이터를 불러오는 중입니다.</div>
+</main>
+
+<script>
+  var allNews = [];
+  var selectedCategory = '전체';
+  var categoryNames = ['전체', '국제', '정치', '경제', '사회', '기술', '과학', '문화', '스포츠'];
+
+  function showMessage(message, isError) {
+    var container = document.getElementById('newsContainer');
+    container.className = isError ? 'status error' : 'status';
+    container.textContent = message;
+  }
+
+  function loadDashboard() {
+    // 이 HTML은 Google Apps Script 웹 앱으로 배포한 URL에서 열어야 합니다.
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showMessage('Google Apps Script 웹 앱 주소에서 열어 주세요. HTML 미리보기나 파일을 직접 열면 서버 연결 기능을 사용할 수 없습니다.', true);
+      return;
+    }
+
+    showMessage('뉴스 데이터를 불러오는 중입니다.', false);
+    google.script.run
+      .withSuccessHandler(function(data) {
+        // Code.gs가 배열 또는 {articles: [...]} 형태 중 어느 쪽을 반환해도 처리
+        if (Array.isArray(data)) {
+          allNews = data;
+        } else if (data && Array.isArray(data.articles)) {
+          allNews = data.articles;
+        } else if (data && Array.isArray(data.news)) {
+          allNews = data.news;
+        } else {
+          allNews = [];
+        }
+
+        updateStats();
+        var cats = (data && !Array.isArray(data) && Array.isArray(data.categories))
+          ? data.categories : categoryNames.slice(1);
+        createCategories(cats);
+        renderNews();
+      })
+      .withFailureHandler(function(error) {
+        showMessage('서버 오류: ' + getErrorMessage(error), true);
+      })
+      .getDashboardData();
+  }
+
+  function getErrorMessage(error) {
+    return error && error.message ? error.message : String(error || '알 수 없는 오류');
+  }
+
+  function updateStats() {
+    document.getElementById('totalCount').textContent = allNews.length;
+    document.getElementById('internationalCount').textContent =
+      allNews.filter(function(item) { return item.category === '국제'; }).length;
+    document.getElementById('economyCount').textContent =
+      allNews.filter(function(item) { return item.category === '경제'; }).length;
+    document.getElementById('scienceCount').textContent =
+      allNews.filter(function(item) { return item.category === '과학' || item.category === '기술'; }).length;
+  }
+
+  function createCategories(categories) {
+    var container = document.getElementById('categories');
+    container.innerHTML = '';
+    var names = ['전체'].concat(categories.filter(function(name, index, array) {
+      return name && array.indexOf(name) === index && name !== '전체';
+    }));
+
+    names.forEach(function(name) {
+      var button = document.createElement('button');
+      button.className = 'category-btn' + (name === selectedCategory ? ' active' : '');
+      button.textContent = name;
+      button.onclick = function() {
+        selectedCategory = name;
+        createCategories(categories);
+        renderNews();
+      };
+      container.appendChild(button);
+    });
+  }
+
+  function renderNews() {
+    var container = document.getElementById('newsContainer');
+    var searchBox = document.getElementById('searchInput');
+    var keyword = searchBox ? searchBox.value.trim().toLowerCase() : '';
+
+    var filtered = allNews.filter(function(item) {
+      item = item || {};
+      var categoryMatch = selectedCategory === '전체' || item.category === selectedCategory;
+      var searchable = [
+        item.title, item.summary, item.description, item.source, item.keywords
+      ].join(' ').toLowerCase();
+      return categoryMatch && searchable.indexOf(keyword) !== -1;
+    });
+
+    container.innerHTML = '';
+    if (filtered.length === 0) {
+      showMessage(allNews.length === 0 ? '아직 저장된 뉴스가 없습니다. Code.gs에서 fetchAndAnalyzeNews()를 먼저 실행해 주세요.' : '조건에 맞는 뉴스가 없습니다.', false);
+      return;
+    }
+    container.className = '';
+
+    filtered.forEach(function(item) {
+      var card = document.createElement('article');
+      card.className = 'news-card';
+
+      var meta = document.createElement('div');
+      meta.className = 'news-meta';
+      var category = document.createElement('span');
+      category.className = 'news-category';
+      category.textContent = item.category || '기타';
+      meta.appendChild(category);
+      meta.appendChild(document.createTextNode((item.source || '언론사 미상') + ' · ' + (item.time || '')));
+
+      var title = document.createElement('h3');
+      title.className = 'news-title';
+      title.textContent = item.title || '제목 없음';
+
+      var description = document.createElement('div');
+      description.className = 'news-summary';
+      description.textContent = item.summary || item.description || '요약 정보가 없습니다.';
+
+      var details = document.createElement('details');
+      var summary = document.createElement('summary');
+      summary.textContent = 'AI 심층 분석 보기';
+      var analysis = document.createElement('div');
+      analysis.className = 'analysis';
+      analysis.appendChild(createAnalysisSection('발생 배경', item.background));
+      analysis.appendChild(createAnalysisSection('사회적 영향', item.impact));
+      analysis.appendChild(createAnalysisSection('향후 전망', item.outlook));
+      analysis.appendChild(createAnalysisSection('핵심 키워드', item.keywords));
+      analysis.appendChild(createAnalysisSection('중요도', item.importance));
+      details.appendChild(summary);
+      details.appendChild(analysis);
+
+      card.appendChild(meta);
+      card.appendChild(title);
+      card.appendChild(description);
+      card.appendChild(details);
+
+      if (item.url) {
+        var link = document.createElement('a');
+        link.className = 'original-link';
+        link.href = item.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = '원문 기사 보기 →';
+        card.appendChild(link);
+      }
+      container.appendChild(card);
+    });
+  }
+
+  function createAnalysisSection(title, content) {
+    var section = document.createElement('section');
+    var heading = document.createElement('h4');
+    heading.textContent = title;
+    var paragraph = document.createElement('p');
+    paragraph.textContent = content || '분석 정보가 없습니다.';
+    section.appendChild(heading);
+    section.appendChild(paragraph);
+    return section;
+  }
+
+  function refreshNews() {
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showMessage('Google Apps Script 웹 앱 주소에서 열어 주세요.', true);
+      return;
+    }
+
+    var button = document.getElementById('refreshButton');
+    button.disabled = true;
+    button.textContent = '뉴스 수집 중...';
+
+    google.script.run
+      .withSuccessHandler(function() {
+        button.disabled = false;
+        button.textContent = '뉴스 새로고침';
+        loadDashboard();
+      })
+      .withFailureHandler(function(error) {
+        button.disabled = false;
+        button.textContent = '뉴스 새로고침';
+        alert('뉴스 수집 실패: ' + getErrorMessage(error));
+      })
+      .fetchAndAnalyzeNews();
+  }
+
+  window.addEventListener('load', loadDashboard);
+</script>
+</body>
+</html>
